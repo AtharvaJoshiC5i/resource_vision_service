@@ -63,6 +63,17 @@ class CandidateAction(BaseModel):
     launch_token: str
 
 
+class RebookInterview(BaseModel):
+    launch_token: str
+    justification: str = ""
+    to: str | None = None
+    cc: str | None = None
+    project_lead_name: str | None = None
+    # The email as edited by the lead; when empty the template is used.
+    subject: str | None = None
+    body: str | None = None
+
+
 class KbBatchAction(BaseModel):
     launch_token: str
     candidate_ids: list[str]

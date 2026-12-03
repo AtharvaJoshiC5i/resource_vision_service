@@ -32,6 +32,7 @@ import { CandidateDirectSelectModal } from "./CandidateDirectSelectModal";
 import { InterviewResultsDialog, type InterviewResultsChoice } from "./InterviewResultsDialog";
 import { PostTrainingPathDialog } from "./PostTrainingPathDialog";
 import { ProjectHero } from "./ProjectHero";
+import { RebookInterviewDialog } from "./RebookInterviewDialog";
 import { RoleTable } from "./RoleTable";
 
 type TabId = "project" | "kb" | "audit";
@@ -74,6 +75,7 @@ export function ProjectTrackPage() {
   const dismissToast = useCallback(() => setToast(null), []);
   const [poolLaunch, setPoolLaunch] = useState<LaunchPayload | null>(null);
   const [interviewResults, setInterviewResults] = useState<Candidate | null>(null);
+  const [rebook, setRebook] = useState<Candidate | null>(null);
   const [postTrainingPath, setPostTrainingPath] = useState<Candidate | null>(null);
   const [directSelectCtx, setDirectSelectCtx] = useState<{ candidate: Candidate; launch: LaunchPayload } | null>(
     null,
@@ -198,6 +200,7 @@ export function ProjectTrackPage() {
     onInterviewResults: (c: Candidate) => setInterviewResults(c),
     onBookInterview: (c: Candidate) =>
       run(c.id, "Book interview", () => staffingApi.action(c.id, "interview")),
+    onRebookInterview: (c: Candidate) => setRebook(c),
     onDirectSelect: (c: Candidate) => {
       const launch = launchForCandidate(c);
       if (!launch) {
@@ -445,6 +448,17 @@ export function ProjectTrackPage() {
             const name = directSelectCtx.candidate.employee_name;
             setDirectSelectCtx(null);
             setActivity(`${name} confirmed via direct select.${notice ? ` ${notice}` : ""}`);
+            void workflow.reloadAll();
+          }}
+        />
+      ) : null}
+
+      {rebook ? (
+        <RebookInterviewDialog
+          candidate={rebook}
+          onCancel={() => setRebook(null)}
+          onDone={(email) => {
+            setActivity(`Booking for ${rebook.employee_name} extended by 2 weeks. Email sent to ${email.to}.`);
             void workflow.reloadAll();
           }}
         />

@@ -5170,29 +5170,35 @@ body {
   overflow: visible;
 }
 
-/* Identical column widths, so rows line up within a group and across groups. */
+/* Every value on one line and in full: columns size to their content, and the section scrolls
+   sideways when the row is wider than the card. */
 .rv-role-section .rv-role-candidates-table {
-  width: 100%;
-  table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
 }
 .rv-role-section .rv-role-candidates-table tr > * {
-  width: 4.25rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
   vertical-align: middle;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  white-space: nowrap;
 }
-.rv-role-section .rv-role-candidates-table tr > :nth-child(1) {
-  width: 8.75rem;
+.rv-role-section .rv-role-candidates-table td .truncate,
+.rv-role-section .rv-role-cand-crit {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.rv-role-section .rv-role-candidates-table td .flex-wrap {
+  flex-wrap: nowrap;
+}
+.rv-role-section .rv-role-candidates-table tr > :first-child {
   padding-left: 1.25rem;
 }
-.rv-role-section .rv-role-candidates-table tr > :nth-child(n + 2):nth-child(-n + 7) {
-  width: 7rem;
-}
-.rv-role-section .rv-role-candidates-table tr > :nth-child(8) {
-  width: 11rem;
-}
 .rv-role-section .rv-role-candidates-table tr > :last-child {
-  width: 15rem;
   padding-right: 1.25rem;
 }
 .rv-role-section .rv-role-candidates-table thead tr,
@@ -5224,7 +5230,7 @@ body {
 }
 .rv-role-section .rv-role-cand-hours {
   padding: 0;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   background: none;
   box-shadow: none;
@@ -5233,10 +5239,7 @@ body {
   font-weight: 400;
 }
 
-/* Hiring slots below people share the column headings above them. */
+/* Hiring slots below people: their own table, with its own headings. */
 .rv-role-section .rv-role-candidates + .rv-role-candidates {
   border-top: 1px solid var(--color-hairline);
-}
-.rv-role-section .rv-role-candidates + .rv-role-candidates thead {
-  visibility: collapse;
 }

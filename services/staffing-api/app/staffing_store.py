@@ -269,6 +269,7 @@ class StaffingStore(Protocol):
         rejection_type: str | None = None,
         rejection_reason: str | None = None,
     ) -> None: ...
+    def extend_interview(self, interview_id: str, expires_at: datetime) -> None: ...
     def list_interviews(self, project_id: str | None = None) -> list[InterviewRow]: ...
     def interview_leads_by_employee(self) -> dict[str, int]: ...
     def list_due_interviews(self, now: datetime) -> list[InterviewRow]: ...
@@ -522,6 +523,9 @@ class MemoryStaffingStore:
         i.outcome = outcome
         i.rejection_type = rejection_type
         i.rejection_reason = rejection_reason
+
+    def extend_interview(self, interview_id: str, expires_at: datetime) -> None:
+        self.interviews[interview_id].expires_at = expires_at
 
     def list_interviews(self, project_id: str | None = None) -> list[InterviewRow]:
         return [i for i in self.interviews.values() if not project_id or i.project_id == project_id]
@@ -1073,6 +1077,9 @@ class AzureStaffingStore:
             "WHERE Id = ?",
             (status, outcome, rejection_type, rejection_reason, interview_id),
         )
+
+    def extend_interview(self, interview_id: str, expires_at: datetime) -> None:
+        self._exec("UPDATE dbo.rv_staffing_Interview SET ExpiresAtUtc = ? WHERE Id = ?", (expires_at, interview_id))
 
     def list_interviews(self, project_id: str | None = None) -> list[InterviewRow]:
         if project_id:

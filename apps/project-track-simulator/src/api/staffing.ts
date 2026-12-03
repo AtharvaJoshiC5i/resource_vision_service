@@ -16,6 +16,17 @@ export type CandidateStatus =
   | "Confirmed"
   | "Released";
 
+export type RebookEmail = { to: string; cc: string; subject: string; body: string };
+export type RebookBody = {
+  justification?: string;
+  to?: string;
+  cc?: string;
+  project_lead_name?: string;
+  /** The email as edited by the lead; the template is used when left out. */
+  subject?: string;
+  body?: string;
+};
+
 export type Candidate = {
   id: string;
   demand_id: string;
@@ -24,12 +35,18 @@ export type Candidate = {
   /** Primary + secondary capability of the filters this person was selected with. */
   capability_group_key?: string | null;
   demand_filters?: Record<string, string[]>;
+  /** Filters left empty at selection and filled from the selected employee's own record. */
+  filters_from_employee?: string[];
   required_skills?: { name: string; level: string }[];
   employee_key: string;
   employee_code: string;
   employee_name: string;
   status: CandidateStatus;
   months: { month_key: string; hours: number }[];
+  /** When the interview booking stops holding this person (Interview Booked only). */
+  interview_expires_at?: string | null;
+  /** True once the lead has been mailed (mock) that the hold is about to end. */
+  interview_release_soon?: boolean;
 };
 
 export type Interview = {
@@ -132,6 +149,16 @@ export const staffingApi = {
   finalCheck: (candidateId: string) =>
     post<{ status: string; reservations: string[] }>(`/candidates/${candidateId}/final-check`),
   release: (candidateId: string) => post(`/candidates/${candidateId}/release`),
+  previewRebookInterview: (candidateId: string, body: RebookBody) =>
+    post<{ email: RebookEmail; current_expires_at: string; new_expires_at: string; default_to: string }>(
+      `/candidates/${candidateId}/rebook-interview/preview`,
+      body,
+    ),
+  rebookInterview: (candidateId: string, body: RebookBody) =>
+    post<{ ok: boolean; status: string; expires_at: string; email: RebookEmail; message?: string }>(
+      `/candidates/${candidateId}/rebook-interview`,
+      body,
+    ),
   interviewOutcome: (candidateId: string, outcome: "pass" | "reject", rejectionType?: string, reason?: string) =>
     post(`/candidates/${candidateId}/interview-outcome`, { outcome, rejection_type: rejectionType, reason }),
   trainingOutcome: (candidateId: string, outcome: "success" | "failed") =>

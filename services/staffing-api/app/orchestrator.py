@@ -282,9 +282,89 @@ def interview_outcome(
     return {"ok": True, "status": candidate.status}
 
 
-def expire_interviews(store: StaffingStore, now: datetime | None = None) -> int:
-    """Move interview holds past their expiry to Expired (hold lapses; nothing was reserved)."""
+# Mock mail: release warnings already "sent", keyed by (interview id, expiry), so a re-booking
+# that moves the expiry gets its own warning. In memory only; no mail service is called.
+_release_warnings_sent: set[tuple[str, str]] = set()
+SENT_RELEASE_WARNINGS: list[dict] = []
+
+
+def _release_warning_email(store: StaffingStore, iv, cand) -> dict:
+    demand = store.get_demand(cand.demand_id) if cand else None
+    ends = iv.expires_at.strftime("%d %b %Y %H:%M UTC")
+    role = f" ({demand.position_id})" if demand and demand.position_id else ""
+    return {
+        "to": "project-lead@example.com",
+        "subject": f"[Resource Vision] Interview hold for {iv.employee_key} ends {ends}",
+        "body": (
+            f"The interview booking for {iv.employee_key} on project {iv.project_id}"
+            f"{role} ends on {ends}.\n\n"
+            "If the interview has not happened yet, re-book the interview from Project Track to hold the "
+            "resource for another 2 weeks. Otherwise the resource will be released automatically."
+        ),
+    }
+
+
+def send_release_warnings(store: StaffingStore, ports, reminder_days: int, now: datetime | None = None) -> int:
+    """Mock-mail the lead once per booking period when its hold ends within `reminder_days`."""
     now = now or utcnow()
+    sent = 0
+    for iv in store.list_interviews():
+        if iv.status != "Booked" or iv.expires_at <= now or iv.expires_at - now > timedelta(days=reminder_days):
+            continue
+        key = (iv.id, iv.expires_at.isoformat())
+        if key in _release_warnings_sent:
+            continue
+        cand = store.get_candidate(iv.candidate_id)
+        email = _release_warning_email(store, iv, cand)
+        ports.notifications.notify("lead", "Interview hold ending: resource about to be released", email)
+        store.insert_audit(
+            "system", "interview_release_warning", "candidate", iv.candidate_id,
+            {"expires_at": iv.expires_at.isoformat(), "email": email, "delivery": "mock"},
+        )
+        SENT_RELEASE_WARNINGS.append({"interview_id": iv.id, "candidate_id": iv.candidate_id, **email})
+        _release_warnings_sent.add(key)
+        sent += 1
+    return sent
+
+
+def rebook_interview(
+    store: StaffingStore,
+    candidate: CandidateRow,
+    hold_days: int,
+    now: datetime | None = None,
+    window_days: int | None = None,
+) -> dict:
+    """Hold the resource for another `hold_days` on top of the current booking end; can repeat until the lead decides.
+
+    With `window_days`, only allowed once the current hold ends within that many days.
+    """
+    if candidate.status != "Interview Booked":
+        return _fail(f"Re-booking needs status Interview Booked (was {candidate.status})")
+    interview = store.get_active_interview(candidate.id)
+    if interview is None:
+        return _fail("No active interview booking to extend")
+    now = now or utcnow()
+    if window_days is not None and interview.expires_at - now > timedelta(days=window_days):
+        return _fail(f"Re-booking opens {window_days} days before the booking ends ({interview.expires_at.date().isoformat()})")
+    # Another period on top of the current end (or from now, if the end has already passed).
+    expires = max(now, interview.expires_at) + timedelta(days=hold_days)
+    store.extend_interview(interview.id, expires)
+    return {"ok": True, "status": candidate.status, "interview_id": interview.id, "expires_at": expires.isoformat()}
+
+
+def expire_interviews(store: StaffingStore, now: datetime | None = None, ports=None) -> int:
+    """Move interview holds past their expiry to Expired (hold lapses; nothing was reserved).
+
+    Before that, mock-mails the lead for any hold that is about to end.
+    """
+    now = now or utcnow()
+    if ports is None:
+        from app.ports.stubs import get_ports
+
+        ports = get_ports()
+    from app.config import get_settings
+
+    send_release_warnings(store, ports, get_settings().interview_reminder_days, now)
     expired = 0
     for iv in store.list_due_interviews(now):
         cand = store.get_candidate(iv.candidate_id)

@@ -75,7 +75,18 @@ class Settings(BaseSettings):
             return "memory"
         return mode
     employee_block_max: int = Field(default=3, validation_alias="EMPLOYEE_BLOCK_MAX")
-    interview_expiry_days: int = Field(default=7, validation_alias="INTERVIEW_EXPIRY_DAYS")
+    # Renamed from INTERVIEW_EXPIRY_DAYS so an old 7-day value in .env does not override the 2 weeks.
+    interview_expiry_days: int = Field(
+        default=14, validation_alias="INTERVIEW_HOLD_DAYS", description="Days an interview booking holds the resource."
+    )
+    interview_reminder_days: int = Field(
+        default=3,
+        validation_alias="INTERVIEW_REMINDER_DAYS",
+        description=(
+            "Days before the hold ends that the lead is mailed (mock) that the resource is about to be released; "
+            "re-booking is allowed only from then on."
+        ),
+    )
     training_ratio: float = Field(default=0.85, validation_alias="TRAINING_RATIO")
     refresh_debounce_seconds: int = Field(default=30, validation_alias="REFRESH_DEBOUNCE_SECONDS")
     confirmed_project_statuses: str = Field(default="confirmed", validation_alias="CONFIRMED_PROJECT_STATUSES")
@@ -94,6 +105,16 @@ class Settings(BaseSettings):
         default="15,15,15",
         validation_alias="SKILL_UPGRADE_DAYS",
         description="Days to train one level up, one value per step of SKILL_LEVEL_ORDER (Foundational→Applied, Applied→Advanced, Advanced→Expert).",
+    )
+    interview_rebook_anytime: bool = Field(
+        default=True,
+        validation_alias="INTERVIEW_REBOOK_ANYTIME",
+        description="For now re-booking is allowed at any time; false limits it to the last INTERVIEW_REMINDER_DAYS.",
+    )
+    interview_rebook_to: str = Field(
+        default="resource-manager@example.com",
+        validation_alias="INTERVIEW_REBOOK_TO",
+        description="Who receives the (mock) re-booking justification email.",
     )
     mnh_hr_to: str = Field(
         default="hr-staffing@mynexthire.example",

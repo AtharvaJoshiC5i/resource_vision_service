@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from datetime import timedelta
+
 
 from app.config import get_settings
 from app.database import DatabaseError
@@ -8,6 +10,7 @@ from app import orchestrator
 from app.ports import get_ports
 from app.rv import service as rv_service
 from app.schemas import (
+    RebookInterview,
     CandidateAction,
     CandidateCreate,
     CandidateHours,
@@ -20,15 +23,16 @@ from app.schemas import (
     ProjectTrackEvent,
     TrainingOutcome,
 )
-from app.services.capability_group import capability_group_key_from_filters
+from app.services.capability_group import capability_group_key_from_filters, fill_filters_from_employee
 from app.services.employee_blocks import EmployeeBlockLimitError, create_candidate_with_block
 from app.services.events import handle_project_event
 from app.services.mnh_email import build_staffing_email
+from app.services.rebook_email import build_rebook_email
 from app.services.pool_service import _data_sources, search_pool, skill_vocabulary
 from app.runtime import runtime_info as build_runtime_info
 from app.services.reconcile import reconcile
 from app.services.snapshot import get_availability_snapshot
-from app.staffing_store import get_staffing_store, serialize
+from app.staffing_store import get_staffing_store, serialize, utcnow
 from app.workers.outbox import publish_pending
 from rv_availability import engine as e
 from rv_availability import views as v
@@ -177,15 +181,22 @@ def _candidates_json(store, candidates, project_id: str | None = None) -> list[d
     """Candidate dicts enriched with employee name/code and the owning project / role."""
     demands = {d.id: d for d in store.list_demands(project_id)}
     try:
-        people = {k: (e.code, e.name) for k, e in get_availability_snapshot().employees.items()}
+        employees = get_availability_snapshot().employees
     except DatabaseError:
-        people = {}
+        employees = {}
+    holds = {i.candidate_id: i for i in store.list_interviews(project_id) if i.status == "Booked"}
+    reminder = timedelta(days=get_settings().interview_reminder_days)
+    now = utcnow()
     out = []
     for c in candidates:
         d = demands.get(c.demand_id)
-        code, name = people.get(c.employee_key.upper(), (c.employee_key, c.employee_key))
+        hold = holds.get(c.id)
+        person = employees.get(c.employee_key.upper())
+        code, name = (person.code, person.name) if person else (c.employee_key, c.employee_key)
         filters = d.filters_json if d else {}
         demand_filters = {k: v for k, v in (filters or {}).items() if not str(k).startswith("_")}
+        # Filters left empty at selection show the selected person's own values, not "Any".
+        demand_filters, inferred = fill_filters_from_employee(demand_filters, person)
         cap_key = capability_group_key_from_filters(demand_filters)
         out.append(
             {
@@ -195,12 +206,15 @@ def _candidates_json(store, candidates, project_id: str | None = None) -> list[d
                 "position_id": d.position_id if d else None,
                 "capability_group_key": cap_key,
                 "demand_filters": demand_filters,
+                "filters_from_employee": inferred,
                 "required_skills": (d.required_skills_json if d else None) or [],
                 "employee_key": c.employee_key,
                 "employee_code": code,
                 "employee_name": name,
                 "status": c.status,
                 "months": [{"month_key": m.month_key, "hours": m.hours} for m in c.months],
+                "interview_expires_at": hold.expires_at.isoformat() if hold else None,
+                "interview_release_soon": bool(hold and hold.expires_at - now <= reminder),
             }
         )
     return out
@@ -381,6 +395,97 @@ def candidate_action(candidate_id: str, action: str, body: CandidateAction):
         raise HTTPException(status_code=409, detail=result)
     store.insert_audit(actor, f"select_{action}", "candidate", c.id, {"status": result.get("status")})
     return result
+
+
+def _rebook_context(store, candidate_id: str, body: RebookInterview):
+    """Candidate, current hold, new end date and the justification email for a re-booking."""
+    settings = get_settings()
+    c, demand = _candidate_bundle(store, candidate_id)
+    orchestrator.expire_interviews(store)
+    hold = store.get_active_interview(c.id)
+    if c.status != "Interview Booked" or hold is None:
+        raise HTTPException(
+            status_code=409, detail={"ok": False, "error": f"Re-booking needs status Interview Booked (was {c.status})"}
+        )
+    now = utcnow()
+    new_end = max(now, hold.expires_at) + timedelta(days=settings.interview_expiry_days)
+    times = sum(
+        1 for e in store.list_audit(5000) if e.get("action") == "interview_rebooked" and e.get("entity_id") == c.id
+    )
+    try:
+        employee = get_availability_snapshot().employees.get(c.employee_key.upper())
+    except DatabaseError:
+        employee = None
+    email = build_rebook_email(
+        candidate=c,
+        demand=demand,
+        employee=employee,
+        current_end=hold.expires_at,
+        new_end=new_end,
+        hold_days=settings.interview_expiry_days,
+        times_rebooked=times,
+        justification=body.justification,
+        to=(body.to or "").strip() or settings.interview_rebook_to,
+        cc=body.cc,
+        project_lead_name=body.project_lead_name,
+    )
+    return c, hold, now, new_end, email
+
+
+@router.post("/candidates/{candidate_id}/rebook-interview/preview")
+def preview_rebook_interview(candidate_id: str, body: RebookInterview):
+    """The justification email a re-booking would send. Nothing is changed or sent."""
+    store = get_staffing_store()
+    _, hold, _, new_end, email = _rebook_context(store, candidate_id, body)
+    return {
+        "email": email,
+        "current_expires_at": hold.expires_at.isoformat(),
+        "new_expires_at": new_end.isoformat(),
+        "default_to": get_settings().interview_rebook_to,
+    }
+
+
+@router.post("/candidates/{candidate_id}/rebook-interview")
+def candidate_rebook_interview(candidate_id: str, body: RebookInterview):
+    """Hold the resource for another interview period (2 weeks by default) and send (mock) the
+    justification email. Repeatable until the interview result is recorded."""
+    settings = get_settings()
+    actor = _actor(body.launch_token)
+    store = get_staffing_store()
+    c, _, now, _, email = _rebook_context(store, candidate_id, body)
+    # The lead's edited email replaces the template.
+    if body.subject is not None and body.subject.strip():
+        email["subject"] = body.subject.strip()
+    if body.body is not None:
+        if not body.body.strip():
+            raise HTTPException(status_code=400, detail="The email body cannot be empty.")
+        email["body"] = body.body.rstrip()
+    if not email["to"].strip():
+        raise HTTPException(status_code=400, detail="Enter who the email goes to.")
+    window = None if settings.interview_rebook_anytime else settings.interview_reminder_days
+    result = orchestrator.rebook_interview(store, c, settings.interview_expiry_days, now=now, window_days=window)
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result)
+    get_ports(settings.dev_launch_token).notifications.notify("rebook", "Interview booking extension", email)
+    orchestrator.SENT_RELEASE_WARNINGS.append({"kind": "rebook_justification", "candidate_id": c.id, **email})
+    store.insert_audit(
+        actor,
+        "interview_rebooked",
+        "candidate",
+        c.id,
+        {"expires_at": result["expires_at"], "email": email, "delivery": "mock"},
+    )
+    return {
+        **result,
+        "email": email,
+        "message": "Email sent. Delivery is simulated for now and will be replaced by the email service.",
+    }
+
+
+@router.get("/admin/mock-mails")
+def admin_mock_mails():
+    """Release warnings and re-booking justification mails that would have been sent (mock; nothing is delivered)."""
+    return {"mails": list(orchestrator.SENT_RELEASE_WARNINGS)}
 
 
 @router.post("/demands/{demand_id}/kb-batch")
