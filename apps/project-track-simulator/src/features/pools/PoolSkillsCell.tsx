@@ -32,7 +32,12 @@ function SkillMatchChip({ tick }: { tick: Tick }) {
       </span>
       <span className="rv-pool-skill-chip__name">{tick.skill}</span>
       <span className="rv-pool-skill-chip__level">{current}</span>
-      {!tick.matched ? <span className="rv-pool-skill-chip__need">need {need}</span> : null}
+      {!tick.matched ? (
+        <span className="rv-pool-skill-chip__need">
+          need {need}
+          {tick.training_days ? ` · ${tick.training_days}d training` : ""}
+        </span>
+      ) : null}
     </li>
   );
 }

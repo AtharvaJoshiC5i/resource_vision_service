@@ -98,6 +98,35 @@ class StubSkills:
         pass
 
 
+class AliasedSkills:
+    """Shows and compares the skills source's levels on the configured scale
+    (SKILL_LEVEL_ALIASES, e.g. Basic -> Foundational). Levels without an alias are unchanged."""
+
+    def __init__(self, inner, aliases: dict[str, str]):
+        self.inner = inner
+        self.aliases = aliases
+
+    def _map(self, level):
+        if level is None:
+            return None
+        return self.aliases.get(str(level).strip().casefold(), level)
+
+    def get_skills(self, employee_codes: list[str]) -> list[dict]:
+        return [{**r, "current_level": self._map(r.get("current_level"))} for r in self.inner.get_skills(employee_codes)]
+
+    def get_options(self) -> dict:
+        opts = dict(self.inner.get_options())
+        seen: dict[str, str] = {}
+        for lv in opts.get("levels") or []:
+            m = self._map(lv)
+            seen.setdefault(m.casefold(), m)
+        opts["levels"] = list(seen.values())
+        return opts
+
+    def refresh(self) -> None:
+        self.inner.refresh()
+
+
 class StubPTRead:
     def fresh_snapshot_rows(self) -> tuple[list[dict], list[dict]]:
         return [], []
@@ -191,7 +220,9 @@ def get_ports(dev_token: str = "dev-simulator-token") -> StubPorts:
         events: list[dict] = []
         pt_write = StubPTWriter(written)
         use_azure_sources = get_settings().resolved_rv_data_source() != "demo"
-        skills: SkillsProviderPort = AzureSkillsProvider() if use_azure_sources else StubSkills()
+        skills: SkillsProviderPort = AliasedSkills(
+            AzureSkillsProvider() if use_azure_sources else StubSkills(), get_settings().level_aliases()
+        )
         pt_read: ProjectTrackReadPort = AzureProjectTrackRead() if use_azure_sources else StubPTRead()
         _ports = StubPorts(
             identity=StubIdentity(dev_token),

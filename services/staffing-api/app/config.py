@@ -85,6 +85,16 @@ class Settings(BaseSettings):
         default="Foundational,Applied,Advanced,Expert",
         validation_alias="SKILL_LEVEL_ORDER",
     )
+    skill_level_aliases: str = Field(
+        default="",
+        validation_alias="SKILL_LEVEL_ALIASES",
+        description="Levels in the skills data shown and compared as one of SKILL_LEVEL_ORDER (from=to, comma separated).",
+    )
+    skill_upgrade_days: str = Field(
+        default="15,15,15",
+        validation_alias="SKILL_UPGRADE_DAYS",
+        description="Days to train one level up, one value per step of SKILL_LEVEL_ORDER (Foundational→Applied, Applied→Advanced, Advanced→Expert).",
+    )
     mnh_hr_to: str = Field(
         default="hr-staffing@mynexthire.example",
         validation_alias="MNH_HR_TO",
@@ -104,6 +114,18 @@ class Settings(BaseSettings):
 
     def skill_levels(self) -> tuple[str, ...]:
         return tuple(s.strip() for s in self.skill_level_order.split(",") if s.strip())
+
+    def level_aliases(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for pair in self.skill_level_aliases.split(","):
+            if "=" in pair:
+                src, dst = (p.strip() for p in pair.split("=", 1))
+                if src and dst:
+                    out[src.casefold()] = dst
+        return out
+
+    def upgrade_days(self) -> tuple[int, ...]:
+        return tuple(max(0, int(s.strip())) for s in self.skill_upgrade_days.split(",") if s.strip())
 
     def uses_connection_string(self) -> bool:
         return bool(self.azure_sql_connection_string and self.azure_sql_connection_string.strip())

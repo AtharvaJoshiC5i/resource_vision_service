@@ -62,7 +62,7 @@ export function ProjectTrackPage() {
   const [tab, setTab] = useState<TabId>("project");
   const [projectId, setProjectId] = useState("P-SIM-001");
   const [proposal] = useState("PROP-2027-ENG-014");
-  const [startDate, setStartDate] = useState("2026-12-01");
+  const [startDate, setStartDate] = useState("2027-01-01");
   const [endDate, setEndDate] = useState("2027-06-30");
   const [options, setOptions] = useState<ProjectTrackFilterOptions>(EMPTY_OPTIONS);
   /** Filters for the next pool selection. Selections themselves live on the server. */

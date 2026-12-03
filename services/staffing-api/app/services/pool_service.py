@@ -14,7 +14,8 @@ from rv_availability.staffing.ranking import rank_candidates
 
 from app.config import get_settings
 from app.runtime import resolved_rv_data_source
-from app.staffing_store import sort_holders
+from app.services.skill_training import annotate_ticks, training_days_available
+from app.staffing_store import sort_holders, utcnow
 from app.services.snapshot import get_availability_snapshot, reserved_hours_map
 from app.staffing_store import StaffingStore
 
@@ -173,6 +174,13 @@ def search_pool(store: StaffingStore, body: dict, skill_levels: tuple[str, ...],
         include_ineligible=show_entire_pool,
     )
 
+    settings = get_settings()
+    step_days = settings.upgrade_days()
+    days_available = (
+        training_days_available(body.get("start_date"), settings.training_ratio, utcnow().date()) if required else None
+    )
+    not_trainable = 0
+
     search = (body.get("search") or "").strip()
     avail_mode = body.get("availability_filter") or "all"
     skill_mode = body.get("skill_match_filter") or "all"
@@ -190,6 +198,11 @@ def search_pool(store: StaffingStore, body: dict, skill_levels: tuple[str, ...],
         if not _availability_filter(cells, avail_mode):
             continue
         if not _skill_match_filter(r.skill_ticks, skill_mode):
+            continue
+        training_needed = annotate_ticks(r.skill_ticks, skill_levels, step_days) if required else 0
+        # Not recommended when the required levels cannot be reached by training before the start.
+        if required and (training_needed is None or (days_available is not None and training_needed > days_available)):
+            not_trainable += 1
             continue
         key_u = r.employee_key.upper()
         active_blocks = sort_holders(holders_by_employee.get(key_u, []))
@@ -209,6 +222,7 @@ def search_pool(store: StaffingStore, body: dict, skill_levels: tuple[str, ...],
                 "country": emp.country,
                 "bookable_by_month": {str(k): v for k, v in r.bookable_by_month.items()},
                 "skill_ticks": r.skill_ticks,
+                "training_days_needed": training_needed,
                 "skills": [
                     {"name": n, "level": lv}
                     for n, lv in sorted(skill_lists.get(r.employee_key.upper(), {}).items(), key=lambda t: t[0].casefold())
@@ -238,6 +252,9 @@ def search_pool(store: StaffingStore, body: dict, skill_levels: tuple[str, ...],
             "applied_filters": applied_filters,
             "ranked_before_client_filters": len(ranked),
             "unfiltered_pool": show_entire_pool,
+            "training_days_available": days_available,
+            "skill_upgrade_days": list(step_days),
+            "excluded_not_trainable": not_trainable,
         },
         "data_sources": _data_sources(),
     }

@@ -5,6 +5,10 @@ from pathlib import Path
 os.environ["RV_DATA_MODE"] = "demo"
 os.environ["RV_DATA_SOURCE"] = "demo"
 os.environ["STAFFING_PERSISTENCE"] = "memory"
+# Fixed skill scale, so a local .env cannot change what the tests expect.
+os.environ["SKILL_LEVEL_ORDER"] = "Foundational,Applied,Advanced,Expert"
+os.environ["SKILL_LEVEL_ALIASES"] = ""
+os.environ["SKILL_UPGRADE_DAYS"] = "15,15,15"
 
 API_ROOT = Path(__file__).resolve().parents[1]
 PKG_ROOT = API_ROOT.parents[1] / "packages" / "rv-availability" / "src"

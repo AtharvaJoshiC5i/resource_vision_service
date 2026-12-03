@@ -29,7 +29,17 @@ export type PoolEmployee = {
   location?: string | null;
   country?: string | null;
   skills?: { name: string; level: string }[];
-  skill_ticks: { skill: string; required_level?: string; current_level?: string | null; matched: boolean; ranked?: boolean }[];
+  skill_ticks: {
+    skill: string;
+    required_level?: string;
+    current_level?: string | null;
+    matched: boolean;
+    ranked?: boolean;
+    /** Days of training to reach the required level (0 when already there). */
+    training_days?: number | null;
+  }[];
+  /** Total training days for all required skills, trained one after another. */
+  training_days_needed?: number | null;
   months: PoolMonthCell[];
   interview_leads_count: number;
   in_flight_status?: string | null;
@@ -44,4 +54,9 @@ export type PoolSearchMeta = {
   count: number;
   project_months: number[];
   capacity_hours?: number;
+  /** Training days between today and the project start (buffer excluded). */
+  training_days_available?: number | null;
+  skill_upgrade_days?: number[];
+  /** Employees left out because they cannot be trained to the required levels in time. */
+  excluded_not_trainable?: number;
 };

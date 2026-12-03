@@ -7,6 +7,8 @@ from typing import Any
 
 from rv_availability.staffing.skill_compare import skill_match_ticks
 
+from app.config import get_settings
+from app.services.skill_training import days_to_upgrade
 from app.services.snapshot import get_availability_snapshot
 from app.staffing_store import utcnow
 
@@ -65,6 +67,9 @@ def _gap_entries(skill_map: dict[str, str | None], required: list[tuple[str, str
                 item["current_level_status"] = NOT_RECORDED
             else:
                 item["current_level"] = norm
+        item["recommended_training_days"] = days_to_upgrade(
+            item["current_level"], item["target_level"], skill_levels, get_settings().upgrade_days()
+        )
         gaps.append(item)
     return gaps
 
@@ -127,11 +132,14 @@ def build_kb_training_payload(
         skill_map = _skills_map_for_employee(ports, employee_key)
         gaps = _gap_entries(skill_map, required, skill_levels) if required else []
         employee_id, employee_name = _resolve_employee_identity(employee_key, ports.skills.get_skills([employee_key]))
+        days = [g["recommended_training_days"] for g in gaps]
         employee_skill_gaps.append(
             {
                 "employee_id": employee_id,
                 "employee_name": employee_name,
                 "gaps": gaps,
+                # Skills are trained one after another; None when a gap has no known training path.
+                "recommended_training_days": None if None in days else sum(days),
             }
         )
 
@@ -152,6 +160,12 @@ def build_kb_training_payload(
             "training_percentage": pct_train,
             "buffer_percentage": pct_buffer,
         },
+        "skill_upgrade_days": dict(
+            zip(
+                [f"{a} to {b}" for a, b in zip(skill_levels, skill_levels[1:])],
+                get_settings().upgrade_days(),
+            )
+        ),
         "required_skills": required_skills,
         "selected_employee_count": len(employee_keys),
         "employees_requiring_training": len(needing),

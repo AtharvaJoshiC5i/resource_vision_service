@@ -363,6 +363,14 @@ export function ResourceVisionPoolsPanel({
         </aside>
 
         <div className="rv-pools-results">
+          {!loading && meta?.training_days_available != null ? (
+            <p role="note" className="rv-pools-message">
+              {meta.training_days_available} training days before the project starts.
+              {meta.excluded_not_trainable
+                ? ` ${meta.excluded_not_trainable} employee(s) not shown: they cannot reach the required skill levels in time.`
+                : ""}
+            </p>
+          ) : null}
           {message ? (
             <p
               role="status"
@@ -392,11 +400,14 @@ export function ResourceVisionPoolsPanel({
         <span className="mr-auto text-xs font-medium tabular-nums text-ink-soft">
           {working ? "Processing…" : selected.size ? `${selected.size} selected` : "No employees selected"}
         </span>
-        {!loading && pool.length === 0 ? (
-          <button type="button" className={primaryButtonClass} onClick={openMnhDialog} disabled={working}>
-            Send to MyNextHire
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className={pool.length === 0 && !loading ? primaryButtonClass : buttonClass}
+          onClick={openMnhDialog}
+          disabled={working}
+        >
+          Send request to MyNextHire
+        </button>
         <button type="button" className={buttonClass} onClick={onCancel} disabled={working}>
           Cancel
         </button>

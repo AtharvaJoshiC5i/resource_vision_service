@@ -31,7 +31,9 @@ export function MyNextHireRequestDialog({
   const ref = useDialogFocus(true);
   const [step, setStep] = useState<Step>("details");
   const [capability, setCapability] = useState(draft.capability);
-  const [headcount, setHeadcount] = useState(draft.headcount);
+  // Typed as text so the field can be cleared and retyped; digits only.
+  const [headcountText, setHeadcountText] = useState(String(draft.headcount ?? 1));
+  const headcount = headcountText ? Number(headcountText) : 0;
   const [justification, setJustification] = useState(draft.justification);
   const [buLeadCc, setBuLeadCc] = useState("");
   const [projectLeadName, setProjectLeadName] = useState("");
@@ -214,14 +216,18 @@ export function MyNextHireRequestDialog({
                 <label className="block">
                   <span className={labelClass}>Headcount requested</span>
                   <input
-                    type="number"
-                    min={1}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    placeholder="e.g. 3"
                     className={fieldClass}
-                    value={headcount}
+                    value={headcountText}
                     disabled={busy || previewLoading}
-                    onChange={(e) => setHeadcount(Math.max(1, Number(e.target.value) || 1))}
+                    aria-invalid={headcount < 1}
+                    onChange={(e) => setHeadcountText(e.target.value.replace(/\D/g, "").slice(0, 4))}
                   />
+                  {headcount < 1 ? <span className="mt-1 block text-xs text-warning">Enter a number of 1 or more.</span> : null}
                 </label>
                 <label className="block">
                   <span className={labelClass}>Justification</span>

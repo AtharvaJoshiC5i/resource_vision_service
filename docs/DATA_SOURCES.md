@@ -16,6 +16,7 @@
 |-----------------------------------|--------------|----------------------------|
 | **`azure`** (default) | Precomputed **`dbo.rv2_*`** (refreshed from PT + ZingHR via `dbo.rv2_Refresh`) | **`vw_RV_EmployeeSkillsForDashboard`** |
 | **`azure_raw`** | Recomputes from **`project_track_proposals_table` + `zinghr_employee_master`** each cache cycle | Same skills view |
+| **`source_tables`** | Only **`project_track_proposals_table` + `zinghr_employee_master`**, reduced in SQL, no helpers | Same skills view (also drives the training-time rule in the pool) |
 | **`demo`** | Synthetic data in memory | Stub skills (tests only) |
 
 When not in `demo`, `get_ports()` wires **`AzureSkillsProvider`** and **`AzureProjectTrackRead`** so pool search and final-check hit the real tables above (skills via the view; PT/ZingHR via `PROJECT_TRACK_ROWS` / `HR_EMPLOYEES`).
